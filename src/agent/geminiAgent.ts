@@ -16,12 +16,33 @@ export interface GeminiModelOption {
 }
 
 export const DEFAULT_MODELS: GeminiModelOption[] = [
-  { id: "gemini-4-hydrogen", displayName: "Gemini 4 Hydrogen (Rápido y Agéntico - Recomendado)" },
+  { id: "gemini-3.5-flash-lite", displayName: "Gemini 3.5 Flash-Lite (Mayor cuota gratis / Más rápido)" },
+  { id: "gemini-3.1-flash-lite", displayName: "Gemini 3.1 Flash-Lite (Alta cuota gratis / Ligero)" },
+  { id: "gemini-4-hydrogen", displayName: "Gemini 4 Hydrogen (Balanceado / Agéntico)" },
   { id: "gemini-4-argon", displayName: "Gemini 4 Argon (Razonamiento ágil)" },
   { id: "gemini-4-neon", displayName: "Gemini 4 Neon (Inteligencia avanzada)" },
   { id: "gemini-4-carbon", displayName: "Gemini 4 Carbon (Razonamiento profundo)" },
-  { id: "gemini-3.5-flash-lite", displayName: "Gemini 3.5 Flash-Lite (Ultra ligero)" },
 ];
+
+const FALLBACK_CHAIN = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-4-hydrogen",
+  "gemini-4-argon",
+];
+
+function isQuotaOrRateLimitError(err: any): boolean {
+  const msg = String(err?.message || err || "").toLowerCase();
+  return (
+    msg.includes("429") ||
+    msg.includes("503") ||
+    msg.includes("quota") ||
+    msg.includes("rate") ||
+    msg.includes("resource_exhausted") ||
+    msg.includes("overloaded") ||
+    msg.includes("limit")
+  );
+}
 
 function normalizeSchemaToJsonSchema(schema: any): any {
   if (!schema || typeof schema !== "object") return schema;
@@ -87,6 +108,8 @@ export async function fetchAvailableGeminiModels(apiKey: string): Promise<Gemini
   }
 
   const score = (id: string) => {
+    if (id === "gemini-3.5-flash-lite") return 600;
+    if (id === "gemini-3.1-flash-lite") return 550;
     if (id === "gemini-4-hydrogen") return 500;
     if (id.startsWith("gemini-4")) return 400;
     if (id.startsWith("gemini-3")) return 300;
@@ -103,8 +126,8 @@ function buildSystemInstruction(host: SupportedHost): string {
 Reglas clave de comportamiento:
 1. Responde siempre en español claro, conciso y profesional (salvo que el usuario te hable en otro idioma).
 2. Eres un AGENTE ACTIVO con herramientas reales conectadas al documento abierto:
-   - Antes de editar o analizar contenido existente, inspecciona primero el contexto actual del archivo con la herramienta de lectura correspondiente si aún no conoces su estructura.
-   - Cuando el usuario te pida crear, calcular, redactar, dar formato, graficar o diseñar diapositivas, EJECUTA directamente las herramientas necesarias paso a paso hasta dejar un resultado impecable y profesional.
+   - El contexto actual del documento ya se te adjunta automáticamente en el mensaje del usuario cuando está disponible, así que NO llames a la herramienta de lectura inicial salvo que necesites leer otro rango u hoja que no venga en el resumen.
+   - Para ahorrar tiempo y cuota, cuando debas ejecutar múltiples cambios independientes (por ejemplo: escribir celdas + formatear rangos + crear gráfico, o crear varias diapositivas), invoca TODAS las herramientas que puedas en paralelo dentro del mismo turno.
 3. Cuida los detalles visuales:
    - En Excel: escribe fórmulas estándar en inglés (ej. =SUM, =AVERAGE, =IF, =XLOOKUP; Excel las traduce solo al español del usuario), aplica formato de encabezados con buen contraste, formatos de moneda/porcentaje donde corresponda, convierte listas grandes en Tablas o agrega gráficos cuando aporte valor.
    - En Word: estructura documentos con HTML limpio (<h1>, <h2>, <p>, <ul>, <strong>) o tablas estilizadas para que luzcan como documentos ejecutivos reales.
@@ -131,6 +154,28 @@ export class GeminiOfficeAgent {
 
   public clearHistory() {
     this.lastInteractionId = null;
+  }
+
+  private async getInitialHostContext(): Promise<string> {
+    const contextToolName =
+      this.host === "Excel"
+        ? "excel_get_workbook_context"
+        : this.host === "Word"
+        ? "word_get_document_context"
+        : this.host === "PowerPoint"
+        ? "ppt_get_presentation_context"
+        : null;
+
+    if (!contextToolName) return "";
+    const tool = this.tools.find((t) => t.declaration.name === contextToolName);
+    if (!tool) return "";
+
+    try {
+      const ctx = await tool.execute({});
+      return `\n\n[Contexto actual de ${this.host}]:\n${JSON.stringify(ctx)}`;
+    } catch {
+      return "";
+    }
   }
 
   public async sendMessage(params: {
@@ -170,16 +215,62 @@ export class GeminiOfficeAgent {
         : undefined;
 
     const systemInstruction = buildSystemInstruction(this.host);
+    const contextSnapshot = await this.getInitialHostContext();
+    const enrichedUserInput = `${userMessage}${contextSnapshot}`;
+
+    const candidateModels = [model, ...FALLBACK_CHAIN.filter((m) => m !== model)];
+    let activeModel = candidateModels[0];
+    let fallbackIndex = 0;
+
+    const createWithFallback = async (
+      input: string | Interactions.FunctionResultStep[],
+      prevId?: string
+    ): Promise<Interactions.Interaction> => {
+      while (true) {
+        if (abortSignal?.aborted) {
+          throw new Error("Operación cancelada por el usuario.");
+        }
+        try {
+          return await ai.interactions.create({
+            model: activeModel,
+            input,
+            system_instruction: systemInstruction,
+            previous_interaction_id: prevId,
+            tools: interactionTools,
+          });
+        } catch (err: any) {
+          if (isQuotaOrRateLimitError(err) && fallbackIndex + 1 < candidateModels.length) {
+            const previousModel = activeModel;
+            fallbackIndex++;
+            activeModel = candidateModels[fallbackIndex];
+            onToolEvent?.({
+              id: `fallback-${Date.now()}-${fallbackIndex}`,
+              toolName: "model_fallback",
+              label: `Límite alcanzado en ${previousModel}, cambiando a ${activeModel}`,
+              status: "done",
+            });
+            // When switching models, retry without previous_interaction_id if it fails or keep fresh
+            if (typeof input === "string") {
+              prevId = undefined;
+            }
+            continue;
+          }
+          if (isQuotaOrRateLimitError(err)) {
+            throw new Error(
+              "Se alcanzó el límite gratuito por minuto/día en Google AI Studio (5 RPM / 20 RPD). Espera ~45 segundos o cambia al modelo 'Gemini 3.5 Flash-Lite' en Configuración (⚙️)."
+            );
+          }
+          throw err;
+        }
+      }
+    };
+
+    let interaction = await createWithFallback(
+      enrichedUserInput,
+      this.lastInteractionId || undefined
+    );
+
     const maxRounds = 12;
-
-    let interaction = await ai.interactions.create({
-      model,
-      input: userMessage,
-      system_instruction: systemInstruction,
-      previous_interaction_id: this.lastInteractionId || undefined,
-      tools: interactionTools,
-    });
-
     for (let round = 0; round < maxRounds; round++) {
       if (abortSignal?.aborted) {
         throw new Error("Operación cancelada por el usuario.");
@@ -265,13 +356,7 @@ export class GeminiOfficeAgent {
         });
       }
 
-      interaction = await ai.interactions.create({
-        model,
-        previous_interaction_id: interaction.id,
-        system_instruction: systemInstruction,
-        tools: interactionTools,
-        input: functionResults,
-      });
+      interaction = await createWithFallback(functionResults, interaction.id);
     }
 
     this.lastInteractionId = interaction.id || this.lastInteractionId;
