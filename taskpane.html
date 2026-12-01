@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="X-UA-Compatible" content="IE=Edge" />
+    <title>Gemini Agente IA - Office 365</title>
+    <!-- Office JavaScript API -->
+    <script type="text/javascript" src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell" data-host="Unknown">
+      <!-- Top Header -->
+      <header class="topbar">
+        <div class="brand">
+          <div class="gemini-logo" aria-hidden="true">
+            <svg viewBox="0 0 28 28" fill="none">
+              <defs>
+                <linearGradient id="gemGrad" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#4285F4" />
+                  <stop offset="55%" stop-color="#9B72CB" />
+                  <stop offset="100%" stop-color="#D96570" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M14 2C14 8.627 19.373 14 26 14C19.373 14 14 19.373 14 26C14 19.373 8.627 14 2 14C8.627 14 14 8.627 14 2Z"
+                fill="url(#gemGrad)"
+              />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1>Gemini IA</h1>
+            <span id="host-badge" class="host-badge">Conectando...</span>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="clear-chat-btn" class="icon-btn" title="Nueva conversación" aria-label="Nueva conversación">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14" />
+            </svg>
+          </button>
+          <button id="settings-toggle-btn" class="icon-btn" title="Configurar API Key y Modelo" aria-label="Configuración">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3" />
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+              />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Collapsible Settings Panel -->
+      <section id="settings-panel" class="settings-panel hidden">
+        <div class="settings-header">
+          <h2>Conexión con Gemini</h2>
+          <a href="https://aistudio.google.com/app/api-keys" target="_blank" rel="noopener noreferrer" class="key-link">
+            Obtener API Key gratis ↗
+          </a>
+        </div>
+
+        <label class="field-label" for="api-key-input">Google AI Studio API Key</label>
+        <div class="key-input-row">
+          <input
+            id="api-key-input"
+            type="password"
+            placeholder="AIzaSy..."
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="toggle-key-visibility" type="button" class="secondary-btn" title="Mostrar/ocultar">
+            👁
+          </button>
+        </div>
+
+        <label class="field-label" for="model-select">Modelo de Gemini</label>
+        <div class="model-row">
+          <select id="model-select"></select>
+          <button id="refresh-models-btn" type="button" class="secondary-btn" title="Consultar modelos disponibles">
+            ↻
+          </button>
+        </div>
+
+        <div class="settings-footer">
+          <span id="settings-status" class="settings-status"></span>
+          <button id="save-settings-btn" type="button" class="primary-btn">Guardar y conectar</button>
+        </div>
+      </section>
+
+      <!-- Main Chat Area -->
+      <main id="chat-container" class="chat-container">
+        <div id="welcome-card" class="welcome-card">
+          <div class="welcome-sparkle">✦</div>
+          <h2 id="welcome-title">Hola, soy Gemini en Office 365</h2>
+          <p id="welcome-desc">
+            Puedo leer, analizar y editar directamente tu documento abierto. Elige una acción rápida o escríbeme qué necesitas:
+          </p>
+          <div id="quick-actions" class="quick-actions"></div>
+        </div>
+
+        <div id="messages-list" class="messages-list"></div>
+      </main>
+
+      <!-- Composer -->
+      <footer class="composer">
+        <div class="composer-box">
+          <textarea
+            id="prompt-input"
+            rows="2"
+            placeholder="Pídeme analizar datos, crear fórmulas, redactar o diseñar diapositivas..."
+          ></textarea>
+          <div class="composer-controls">
+            <span id="active-model-pill" class="model-pill">gemini-4-hydrogen</span>
+            <div class="composer-btns">
+              <button id="stop-btn" type="button" class="stop-btn hidden" title="Detener ejecución">
+                Detener
+              </button>
+              <button id="send-btn" type="button" class="send-btn" title="Enviar mensaje (Enter)">
+                <span>Enviar</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                  <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

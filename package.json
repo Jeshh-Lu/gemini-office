@@ -1,0 +1,42 @@
+{
+  "name": "gemini-office365-agent",
+  "version": "1.0.0",
+  "description": "Agente de IA Gemini para Microsoft Office 365 (Excel, Word y PowerPoint)",
+  "private": true,
+  "type": "module",
+  "config": {
+    "app_to_debug": "excel",
+    "app_type_to_debug": "desktop",
+    "dev_server_port": 3000
+  },
+  "scripts": {
+    "dev-server": "vite --port 3000 --strictPort",
+    "dev": "vite --port 3000 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "certs": "office-addin-dev-certs install",
+    "validate": "office-addin-manifest validate manifest.xml",
+    "start:excel": "office-addin-debugging start manifest.xml desktop --app excel --dev-server-port 3000",
+    "start:word": "office-addin-debugging start manifest.xml desktop --app word --dev-server-port 3000",
+    "start:powerpoint": "office-addin-debugging start manifest.xml desktop --app powerpoint --dev-server-port 3000",
+    "sideload:excel": "office-addin-dev-settings sideload manifest.xml desktop --app excel",
+    "sideload:word": "office-addin-dev-settings sideload manifest.xml desktop --app word",
+    "sideload:powerpoint": "office-addin-dev-settings sideload manifest.xml desktop --app powerpoint",
+    "stop": "office-addin-debugging stop manifest.xml"
+  },
+  "dependencies": {
+    "@google/genai": "^3.6.1",
+    "dompurify": "^3.2.4",
+    "marked": "^15.0.7"
+  },
+  "devDependencies": {
+    "@types/dompurify": "^3.0.5",
+    "@types/node": "^22.13.0",
+    "@types/office-js": "^1.0.500",
+    "office-addin-debugging": "^6.0.0",
+    "office-addin-dev-certs": "^2.0.0",
+    "office-addin-dev-settings": "^3.0.0",
+    "office-addin-manifest": "^2.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  }
+}
